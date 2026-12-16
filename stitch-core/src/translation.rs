@@ -379,6 +379,43 @@ pub(crate) fn register(
         }
     };
 
+    let refine_moved = |initial: (Point, f32, f32)| -> Registration {
+        let center = initial.0;
+        let mut fine = initial;
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let offset = Point {
+                    x: center.x + dx,
+                    y: center.y + dy,
+                };
+                if offset == Point::default() {
+                    continue;
+                }
+                let Some(forward) = samples.quality(offset, 1) else {
+                    continue;
+                };
+                if forward < 0.75 {
+                    continue;
+                }
+                let inverse = Point {
+                    x: -offset.x,
+                    y: -offset.y,
+                };
+                let Some(backward) = reverse.quality(inverse, 1) else {
+                    continue;
+                };
+                let agreement = forward.min(backward);
+                let overlap_loss = offset.x.abs() as f32 / before.width as f32
+                    + offset.y.abs() as f32 / before.height as f32;
+                let score = agreement - overlap_loss * 0.13;
+                if score > fine.2 {
+                    fine = (offset, agreement, score);
+                }
+            }
+        }
+        Registration::Moved(fine.0)
+    };
+
     for dy in -3..=3 {
         for dx in -3..=3 {
             check(
@@ -391,7 +428,7 @@ pub(crate) fn register(
         }
     }
     if best.1 >= 0.95 {
-        return Registration::Moved(best.0);
+        return refine_moved(best);
     }
 
     // Acceleration or a dropped frame can move beyond the narrow prediction.
@@ -405,7 +442,7 @@ pub(crate) fn register(
         check(Point { x: 0, y: dy }, &mut best);
     }
     if best.1 >= 0.88 {
-        return Registration::Moved(best.0);
+        return refine_moved(best);
     }
 
     for seed in a.axis_candidates(b) {
@@ -427,7 +464,7 @@ pub(crate) fn register(
         }
     }
     if best.2 >= 0.87 {
-        return Registration::Moved(best.0);
+        return refine_moved(best);
     }
 
     let anchors = a.landmarks();
@@ -446,12 +483,12 @@ pub(crate) fn register(
             }
         }
         if best.2 >= 0.87 {
-            return Registration::Moved(best.0);
+            return refine_moved(best);
         }
     }
 
     if best.2 >= 0.76 {
-        Registration::Moved(best.0)
+        refine_moved(best)
     } else {
         Registration::Unmatched
     }

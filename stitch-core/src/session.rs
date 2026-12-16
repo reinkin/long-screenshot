@@ -352,7 +352,7 @@ impl StitchSession {
         };
         let end = span - margins.end;
         let mut strips = Vec::new();
-        if self.has_parallax {
+        {
             let body: Vec<_> = frames
                 .iter()
                 .map(|frame| crop(&frame.image, margins.start, end))
